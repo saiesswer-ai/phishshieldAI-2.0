@@ -1,0 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-app-bg: #0a0f1e;
+  --color-accent: #00d4ff;
+  --color-danger: #ff3b3b;
+  --color-safe: #00ff88;
+  --color-warning: #ffb800;
+  
+  --font-sans: "Space Grotesk", "Inter", sans-serif;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-app-bg);
+    color: white;
+    font-family: var(--font-sans);
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .glow-accent {
+    box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
+  }
+
+  .glow-danger {
+    box-shadow: 0 0 15px rgba(255, 59, 59, 0.3);
+  }
+  
+  .glow-warning {
+    box-shadow: 0 0 15px rgba(255, 184, 0, 0.3);
+  }
+
+  .glow-safe {
+    box-shadow: 0 0 15px rgba(0, 255, 136, 0.3);
+  }
+}

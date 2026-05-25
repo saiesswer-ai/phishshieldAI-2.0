@@ -1,0 +1,8 @@
+{
+  "name": "PhishShield AI",
+  "description": "Explainable AI-Powered Phishing Threat Intelligence",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
