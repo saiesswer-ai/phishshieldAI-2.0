@@ -3,13 +3,13 @@ import os
 import random
 import socket
 import ssl
+import threading
 from collections import Counter
 from datetime import datetime
 
 import requests
 import tldextract
 import validators
-import whois
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -88,22 +88,31 @@ def check_ssl(domain: str) -> bool:
 
 
 def get_domain_age_days(domain: str) -> int:
-    try:
-        domain_info = whois.whois(domain)
-        creation_date = domain_info.creation_date
+    result = [-1]
 
-        if isinstance(creation_date, list):
-            creation_date = next((item for item in creation_date if item), None)
+    def whois_lookup():
+        try:
+            import whois
 
-        if not creation_date:
-            return -1
+            domain_info = whois.whois(domain)
+            creation = domain_info.creation_date
 
-        if hasattr(creation_date, "replace") and creation_date.tzinfo is not None:
-            creation_date = creation_date.replace(tzinfo=None)
+            if isinstance(creation, list):
+                creation = next((item for item in creation if item), None)
 
-        return max((datetime.utcnow() - creation_date).days, 0)
-    except Exception:
-        return -1
+            if creation:
+                if hasattr(creation, "replace") and creation.tzinfo is not None:
+                    creation = creation.replace(tzinfo=None)
+                result[0] = max((datetime.utcnow() - creation).days, 0)
+        except Exception:
+            result[0] = -1
+
+    thread = threading.Thread(target=whois_lookup)
+    thread.daemon = True
+    thread.start()
+    thread.join(timeout=8)
+
+    return result[0]
 
 
 def get_redirect_count(url: str) -> int:

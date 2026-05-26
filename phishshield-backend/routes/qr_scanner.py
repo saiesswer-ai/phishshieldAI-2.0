@@ -1,8 +1,6 @@
 import random
 from datetime import datetime
 
-import cv2
-import numpy as np
 import tldextract
 import validators
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -31,59 +29,18 @@ MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 UPI_PAYMENT_TERMS = ("paytm", "phonepe", "gpay", "bhim", "upi", "payment", "pay")
 
 
-def preprocess_qr_image(image):
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    gray = cv2.equalizeHist(gray)
-    kernel = np.array(
-        [
-            [-1, -1, -1],
-            [-1, 9, -1],
-            [-1, -1, -1],
-        ]
-    )
-    sharpened = cv2.filter2D(gray, -1, kernel)
-    _, thresh = cv2.threshold(
-        sharpened,
-        0,
-        255,
-        cv2.THRESH_BINARY + cv2.THRESH_OTSU,
-    )
-    return thresh
-
-
-def decode_with_pyzbar(image) -> str | None:
+def decode_qr_image(image_bytes: bytes) -> str | None:
     try:
         from pyzbar.pyzbar import decode
+        from PIL import Image
+        import io
 
-        decoded = decode(image)
-        if decoded:
-            data = decoded[0].data.decode("utf-8")
-            return data.strip()
-    except Exception:
-        return None
-    return None
-
-
-def decode_with_opencv(image) -> str | None:
-    detector = cv2.QRCodeDetector()
-    data, _, _ = detector.detectAndDecode(image)
-    return data.strip() if data else None
-
-
-def decode_qr(image) -> str | None:
-    preprocessed = preprocess_qr_image(image)
-    candidates = [image, preprocessed]
-
-    for candidate in candidates:
-        decoded = decode_with_pyzbar(candidate)
-        if decoded:
-            return decoded
-
-    for candidate in candidates:
-        decoded = decode_with_opencv(candidate)
-        if decoded:
-            return decoded
-
+        pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        results = decode(pil_img)
+        if results:
+            return results[0].data.decode("utf-8")
+    except Exception as e:
+        print(f"QR decode error: {e}")
     return None
 
 
@@ -211,12 +168,7 @@ async def analyze_qr(file: UploadFile | None = File(None)):
     if len(file_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(status_code=400, detail="File too large. Maximum size is 10MB.")
 
-    np_buffer = np.frombuffer(file_bytes, np.uint8)
-    image = cv2.imdecode(np_buffer, cv2.IMREAD_COLOR)
-    if image is None:
-        raise HTTPException(status_code=400, detail="Invalid image file")
-
-    decoded_data = decode_qr(image)
+    decoded_data = decode_qr_image(file_bytes)
     if not decoded_data:
         return JSONResponse(
             status_code=422,
@@ -239,7 +191,7 @@ async def analyze_qr(file: UploadFile | None = File(None)):
     if scannable_url is None:
         result = {
             "qr_decode_success": True,
-            "extracted_url": None,
+            "extracted_url": decoded_data,
             "extracted_data": decoded_data,
             "is_url": False,
             "risk_score": 20,

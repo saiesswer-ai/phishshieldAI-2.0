@@ -196,7 +196,7 @@ def run_phase2_tests():
     # TEST 2B — Suspicious TLD
     try:
         payload = {"url": "http://sbi-alert-otp-verify.tk/login"}
-        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=20)
+        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=45)
         d = r.json()
         passed = (
             r.status_code == 200 and
@@ -256,7 +256,7 @@ def run_phase3_tests():
                      details="frame.png missing from backend folder")
     else:
         try:
-            files = {"image": (qr_filename, qr_bytes, "image/png")}
+            files = {"file": (qr_filename, qr_bytes, "image/png")}
             r = requests.post(f"{BASE_URL}/api/analyze/qr", files=files, timeout=30)
             d = r.json()
             passed = (
@@ -274,7 +274,7 @@ def run_phase3_tests():
     # TEST 3B — Invalid file type
     try:
         fake_content = b"this is not an image file"
-        files = {"image": ("fake.txt", fake_content, "text/plain")}
+        files = {"file": ("fake.txt", fake_content, "text/plain")}
         r = requests.post(f"{BASE_URL}/api/analyze/qr", files=files, timeout=10)
         passed = r.status_code == 400
         print_result("phase3", "Test 3B — Invalid file type", passed,
