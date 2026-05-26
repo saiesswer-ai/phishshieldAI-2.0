@@ -10,28 +10,23 @@ init(autoreset=True)
 
 BASE_URL = "http://localhost:8000"
 
-# ── Test result tracking ──────────────────────────────────────
 results = {
     "phase1": [],
     "phase2": [],
     "phase3": []
 }
 
-# ── QR image embedded as base64 (your uploaded QR code) ───────
 QR_IMAGE_BASE64 = ""
 
 def load_qr_image():
-    """Load QR image from same folder as this script"""
     script_dir = os.path.dirname(os.path.abspath(__file__))
     qr_path = os.path.join(script_dir, "frame.png")
     if os.path.exists(qr_path):
         with open(qr_path, "rb") as f:
             return f.read(), "frame.png"
     print(Fore.RED + "❌ frame.png not found in backend folder")
-    print(Fore.YELLOW + "   Make sure frame.png is in same folder as this script")
     return None, None
 
-# ── Helper functions ──────────────────────────────────────────
 def divider():
     print("─" * 60)
 
@@ -50,11 +45,9 @@ def print_result(phase, test_name, passed, details="", skipped=False):
             print(Fore.RED + f"         {details}")
         results[phase].append(("FAIL", test_name))
 
-# ── Start backend server ──────────────────────────────────────
 def start_backend_server():
     print(Fore.CYAN + "🔄 Starting PhishShield AI backend server...")
     script_dir = os.path.dirname(os.path.abspath(__file__))
-
     server_process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "main:app",
          "--host", "0.0.0.0", "--port", "8000"],
@@ -62,7 +55,6 @@ def start_backend_server():
         stderr=subprocess.PIPE,
         cwd=script_dir
     )
-
     print(Fore.YELLOW + "⏳ Waiting for server to be ready...")
     max_wait = 30
     for i in range(max_wait):
@@ -75,7 +67,6 @@ def start_backend_server():
         except:
             pass
         print(f"   Waiting... ({i+1}/{max_wait}s)")
-
     print(Fore.RED + "❌ Server failed to start in 30 seconds")
     server_process.terminate()
     sys.exit(1)
@@ -86,13 +77,16 @@ def stop_backend_server(process):
     print(Fore.YELLOW + "🛑 Backend server stopped")
 
 # ══════════════════════════════════════════════════════════════
-# PHASE 1 — Email / SMS Analyzer
+# PHASE 1 — Email / SMS Analyzer (6 original + 4 accuracy tests)
 # ══════════════════════════════════════════════════════════════
 def run_phase1_tests():
     print()
     print(Fore.CYAN + "═" * 60)
     print(Fore.CYAN + "  PHASE 1 — Email / SMS Analyzer")
     print(Fore.CYAN + "═" * 60)
+    print(Fore.YELLOW + "  [Original 4 tests + 4 accuracy tests = 8 total]")
+
+    # ── ORIGINAL TESTS ────────────────────────────────────────
 
     # TEST 1A — High risk phishing email
     try:
@@ -111,10 +105,10 @@ def run_phase1_tests():
             d.get("threat_type", "") != "" and
             d.get("recommended_action", "") != ""
         )
-        print_result("phase1", "Test 1A — High risk phishing email", passed,
+        print_result("phase1", "Test 1A — High risk phishing email (SBI)", passed,
                      f"risk_score={d.get('risk_score')} | threat={d.get('threat_type')} | keywords={d.get('keywords', [])[:3]}")
     except Exception as e:
-        print_result("phase1", "Test 1A — High risk phishing email", False, str(e))
+        print_result("phase1", "Test 1A — High risk phishing email (SBI)", False, str(e))
 
     # TEST 1B — High risk SMS
     try:
@@ -124,14 +118,11 @@ def run_phase1_tests():
         }
         r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
         d = r.json()
-        passed = (
-            r.status_code == 200 and
-            d.get("risk_score", 0) >= 55
-        )
-        print_result("phase1", "Test 1B — High risk phishing SMS", passed,
+        passed = (r.status_code == 200 and d.get("risk_score", 0) >= 55)
+        print_result("phase1", "Test 1B — High risk phishing SMS (reward)", passed,
                      f"risk_score={d.get('risk_score')} | confidence={d.get('confidence')}")
     except Exception as e:
-        print_result("phase1", "Test 1B — High risk phishing SMS", False, str(e))
+        print_result("phase1", "Test 1B — High risk phishing SMS (reward)", False, str(e))
 
     # TEST 1C — Safe legitimate email
     try:
@@ -141,14 +132,11 @@ def run_phase1_tests():
         }
         r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
         d = r.json()
-        passed = (
-            r.status_code == 200 and
-            d.get("risk_score", 100) <= 40
-        )
-        print_result("phase1", "Test 1C — Safe legitimate email", passed,
+        passed = (r.status_code == 200 and d.get("risk_score", 100) <= 40)
+        print_result("phase1", "Test 1C — Safe legitimate email (meeting)", passed,
                      f"risk_score={d.get('risk_score')} (should be <= 40)")
     except Exception as e:
-        print_result("phase1", "Test 1C — Safe legitimate email", False, str(e))
+        print_result("phase1", "Test 1C — Safe legitimate email (meeting)", False, str(e))
 
     # TEST 1D — Empty content validation
     try:
@@ -160,18 +148,92 @@ def run_phase1_tests():
     except Exception as e:
         print_result("phase1", "Test 1D — Empty content validation", False, str(e))
 
-    p = sum(1 for s, _ in results["phase1"] if s == "PASS")
+    # ── ACCURACY TESTS ────────────────────────────────────────
     print()
-    print(Fore.CYAN + f"  Phase 1 Result: {p}/4 passed")
+    print(Fore.MAGENTA + "  ── Accuracy Tests (model correctness) ──")
+
+    # TEST 1E — ACCURACY: OTP scam SMS (should be HIGH risk)
+    try:
+        payload = {
+            "content": "Your Aadhaar OTP is 847291. Someone is trying to link your Aadhaar to a new SIM. If not you, click immediately: uidai-block-sim.xyz/emergency-stop",
+            "type": "sms"
+        }
+        r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
+        d = r.json()
+        score = d.get("risk_score", 0)
+        passed = r.status_code == 200 and score >= 60
+        verdict = "🔴 HIGH RISK" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase1", "Test 1E — ACCURACY: OTP Aadhaar scam SMS", passed,
+                     f"risk_score={score} {verdict} (expected >= 60)")
+    except Exception as e:
+        print_result("phase1", "Test 1E — ACCURACY: OTP Aadhaar scam SMS", False, str(e))
+
+    # TEST 1F — ACCURACY: ICICI fake login email (should be HIGH risk)
+    try:
+        payload = {
+            "content": "Dear Customer, Your ICICI Bank account shows unauthorized transaction of Rs 45,000. To reverse this transaction verify your details at icici-secure-txn.xyz/verify or call 1800-FAKE-NUM. Account will freeze in 2 hours.",
+            "type": "email"
+        }
+        r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
+        d = r.json()
+        score = d.get("risk_score", 0)
+        passed = r.status_code == 200 and score >= 60
+        verdict = "🔴 HIGH RISK" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase1", "Test 1F — ACCURACY: ICICI fake transaction email", passed,
+                     f"risk_score={score} {verdict} (expected >= 60)")
+    except Exception as e:
+        print_result("phase1", "Test 1F — ACCURACY: ICICI fake transaction email", False, str(e))
+
+    # TEST 1G — ACCURACY: Completely normal personal email (should be SAFE)
+    try:
+        payload = {
+            "content": "Hey Sai, just wanted to check if you are coming to the college fest this Saturday. It starts at 5 PM in the auditorium. Let me know so I can save you a seat. Thanks!",
+            "type": "email"
+        }
+        r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
+        d = r.json()
+        score = d.get("risk_score", 100)
+        passed = r.status_code == 200 and score <= 30
+        verdict = "🔴 HIGH RISK" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase1", "Test 1G — ACCURACY: Normal personal email (SAFE)", passed,
+                     f"risk_score={score} {verdict} (expected <= 30)")
+    except Exception as e:
+        print_result("phase1", "Test 1G — ACCURACY: Normal personal email (SAFE)", False, str(e))
+
+    # TEST 1H — ACCURACY: Borderline suspicious SMS (should be MEDIUM risk 35-65)
+    try:
+        payload = {
+            "content": "Hi, your order #45821 has been shipped. Track your package at our website. Expected delivery in 3-5 business days. Reply STOP to unsubscribe.",
+            "type": "sms"
+        }
+        r = requests.post(f"{BASE_URL}/api/analyze/text", json=payload, timeout=15)
+        d = r.json()
+        score = d.get("risk_score", 0)
+        # This should be low-medium risk — not flagged as high
+        passed = r.status_code == 200 and score <= 55
+        verdict = "🔴 HIGH RISK" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase1", "Test 1H — ACCURACY: Order tracking SMS (LOW-MEDIUM)", passed,
+                     f"risk_score={score} {verdict} (expected <= 55, model should NOT over-flag)")
+    except Exception as e:
+        print_result("phase1", "Test 1H — ACCURACY: Order tracking SMS (LOW-MEDIUM)", False, str(e))
+
+    p = sum(1 for s, _ in results["phase1"] if s == "PASS")
+    total = len(results["phase1"])
+    print()
+    print(Fore.CYAN + f"  Phase 1 Result: {p}/{total} passed")
+    print(Fore.MAGENTA + f"  Accuracy score: {p}/{total} ({int(p/total*100)}%)")
 
 # ══════════════════════════════════════════════════════════════
-# PHASE 2 — URL Scanner
+# PHASE 2 — URL Scanner (4 original + 4 accuracy tests)
 # ══════════════════════════════════════════════════════════════
 def run_phase2_tests():
     print()
     print(Fore.CYAN + "═" * 60)
     print(Fore.CYAN + "  PHASE 2 — URL Scanner")
     print(Fore.CYAN + "═" * 60)
+    print(Fore.YELLOW + "  [Original 4 tests + 4 accuracy tests = 8 total]")
+
+    # ── ORIGINAL TESTS ────────────────────────────────────────
 
     # TEST 2A — Suspicious URL
     try:
@@ -187,10 +249,10 @@ def run_phase2_tests():
             "ssl_valid" in d.get("url_details", {}) and
             "blacklisted" in d.get("url_details", {})
         )
-        print_result("phase2", "Test 2A — Suspicious URL", passed,
+        print_result("phase2", "Test 2A — Suspicious URL (paytm fake)", passed,
                      f"risk_score={d.get('risk_score')} | blacklisted={d.get('url_details',{}).get('blacklisted')} | domain_age={d.get('url_details',{}).get('domain_age_days')}d")
     except Exception as e:
-        print_result("phase2", "Test 2A — Suspicious URL", False, str(e))
+        print_result("phase2", "Test 2A — Suspicious URL (paytm fake)", False, str(e))
     time.sleep(2)
 
     # TEST 2B — Suspicious TLD
@@ -203,10 +265,10 @@ def run_phase2_tests():
             d.get("risk_score", 0) >= 50 and
             d.get("url_details", {}).get("suspicious_tlds") == True
         )
-        print_result("phase2", "Test 2B — Suspicious TLD URL", passed,
+        print_result("phase2", "Test 2B — Suspicious TLD URL (.tk)", passed,
                      f"risk_score={d.get('risk_score')} | suspicious_tld={d.get('url_details',{}).get('suspicious_tlds')}")
     except Exception as e:
-        print_result("phase2", "Test 2B — Suspicious TLD URL", False, str(e))
+        print_result("phase2", "Test 2B — Suspicious TLD URL (.tk)", False, str(e))
     time.sleep(2)
 
     # TEST 2C — Legitimate URL (google.com)
@@ -222,7 +284,7 @@ def run_phase2_tests():
         print_result("phase2", "Test 2C — Legitimate URL (google.com)", passed,
                      f"risk_score={d.get('risk_score')} (should be <= 30) | ssl={d.get('url_details',{}).get('ssl_valid')}")
     except Exception as e:
-        print_result("phase2", "Test 2C — Legitimate URL", False, str(e))
+        print_result("phase2", "Test 2C — Legitimate URL (google.com)", False, str(e))
     time.sleep(2)
 
     # TEST 2D — Invalid URL
@@ -234,13 +296,75 @@ def run_phase2_tests():
                      f"status={r.status_code} (should be 400)")
     except Exception as e:
         print_result("phase2", "Test 2D — Invalid URL validation", False, str(e))
+    time.sleep(2)
+
+    # ── ACCURACY TESTS ────────────────────────────────────────
+    print()
+    print(Fore.MAGENTA + "  ── Accuracy Tests (model correctness) ──")
+
+    # TEST 2E — ACCURACY: HDFC fake URL (HIGH risk expected)
+    try:
+        payload = {"url": "http://hdfc-netbanking-login-verify.xyz/confirm-otp"}
+        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=30)
+        d = r.json()
+        score = d.get("risk_score", 0)
+        passed = r.status_code == 200 and score >= 60
+        verdict = "🔴 HIGH" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase2", "Test 2E — ACCURACY: HDFC fake banking URL", passed,
+                     f"risk_score={score} {verdict} | ssl={d.get('url_details',{}).get('ssl_valid')} | tld={d.get('url_details',{}).get('tld')} (expected >= 60)")
+    except Exception as e:
+        print_result("phase2", "Test 2E — ACCURACY: HDFC fake banking URL", False, str(e))
+    time.sleep(2)
+
+    # TEST 2F — ACCURACY: GitHub (trusted developer platform, should be SAFE)
+    try:
+        payload = {"url": "https://github.com/features/copilot"}
+        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=20)
+        d = r.json()
+        score = d.get("risk_score", 100)
+        passed = r.status_code == 200 and score <= 25
+        verdict = "🔴 HIGH" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase2", "Test 2F — ACCURACY: GitHub legitimate URL (SAFE)", passed,
+                     f"risk_score={score} {verdict} | ssl={d.get('url_details',{}).get('ssl_valid')} (expected <= 25, should NOT flag GitHub)")
+    except Exception as e:
+        print_result("phase2", "Test 2F — ACCURACY: GitHub legitimate URL (SAFE)", False, str(e))
+    time.sleep(2)
+
+    # TEST 2G — ACCURACY: Amazon India (legitimate ecommerce, should be SAFE)
+    try:
+        payload = {"url": "https://www.amazon.in/deals/todays-deals"}
+        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=20)
+        d = r.json()
+        score = d.get("risk_score", 100)
+        passed = r.status_code == 200 and score <= 30
+        verdict = "🔴 HIGH" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase2", "Test 2G — ACCURACY: Amazon India (SAFE)", passed,
+                     f"risk_score={score} {verdict} | ssl={d.get('url_details',{}).get('ssl_valid')} (expected <= 30)")
+    except Exception as e:
+        print_result("phase2", "Test 2G — ACCURACY: Amazon India (SAFE)", False, str(e))
+    time.sleep(2)
+
+    # TEST 2H — ACCURACY: Fake Amazon reward URL (HIGH risk expected)
+    try:
+        payload = {"url": "http://amazon-india-winner-prize-claim.xyz/gift-card"}
+        r = requests.post(f"{BASE_URL}/api/analyze/url", json=payload, timeout=30)
+        d = r.json()
+        score = d.get("risk_score", 0)
+        passed = r.status_code == 200 and score >= 55
+        verdict = "🔴 HIGH" if score >= 65 else ("🟡 MEDIUM" if score >= 35 else "🟢 SAFE")
+        print_result("phase2", "Test 2H — ACCURACY: Fake Amazon prize URL (HIGH risk)", passed,
+                     f"risk_score={score} {verdict} | tld={d.get('url_details',{}).get('tld')} (expected >= 55)")
+    except Exception as e:
+        print_result("phase2", "Test 2H — ACCURACY: Fake Amazon prize URL (HIGH risk)", False, str(e))
 
     p = sum(1 for s, _ in results["phase2"] if s == "PASS")
+    total = len(results["phase2"])
     print()
-    print(Fore.CYAN + f"  Phase 2 Result: {p}/4 passed")
+    print(Fore.CYAN + f"  Phase 2 Result: {p}/{total} passed")
+    print(Fore.MAGENTA + f"  Accuracy score: {p}/{total} ({int(p/total*100)}%)")
 
 # ══════════════════════════════════════════════════════════════
-# PHASE 3 — QR Scanner
+# PHASE 3 — QR Scanner (unchanged)
 # ══════════════════════════════════════════════════════════════
 def run_phase3_tests():
     print()
@@ -249,7 +373,6 @@ def run_phase3_tests():
     print(Fore.CYAN + "═" * 60)
     print(Fore.YELLOW + "  QR code used: frame.png (https://qrco.de/bgpcfh)")
 
-    # TEST 3A — Real QR image
     qr_bytes, qr_filename = load_qr_image()
     if qr_bytes is None:
         print_result("phase3", "Test 3A — Real QR image", False, skipped=False,
@@ -271,7 +394,6 @@ def run_phase3_tests():
         except Exception as e:
             print_result("phase3", "Test 3A — Real QR image", False, str(e))
 
-    # TEST 3B — Invalid file type
     try:
         fake_content = b"this is not an image file"
         files = {"file": ("fake.txt", fake_content, "text/plain")}
@@ -282,7 +404,6 @@ def run_phase3_tests():
     except Exception as e:
         print_result("phase3", "Test 3B — Invalid file type", False, str(e))
 
-    # TEST 3C — Health check
     try:
         r = requests.get(f"{BASE_URL}/", timeout=5)
         d = r.json()
@@ -304,6 +425,7 @@ def print_final_report():
     p2 = sum(1 for s, _ in results["phase2"] if s == "PASS")
     p3 = sum(1 for s, _ in results["phase3"] if s == "PASS")
     total = p1 + p2 + p3
+    max_total = len(results["phase1"]) + len(results["phase2"]) + len(results["phase3"])
 
     def fmt(phase_results):
         lines = []
@@ -312,24 +434,27 @@ def print_final_report():
             lines.append(f"    {icon} — {name}")
         return "\n".join(lines)
 
-    if total == 11:
+    if total == max_total:
         overall = "✅ ALL SYSTEMS GO — Backend ready for frontend connection"
         color = Fore.GREEN
-    elif total >= 8:
+    elif total >= int(max_total * 0.8):
         overall = "⚠️  MOSTLY WORKING — Fix failing tests before connecting frontend"
         color = Fore.YELLOW
     else:
         overall = "❌ CRITICAL ISSUES — Backend needs fixes before proceeding"
         color = Fore.RED
 
+    accuracy_pct = int(total / max_total * 100)
+
     report = f"""
 ================================================================
-🛡️  PHISHSHIELD AI — BACKEND TEST REPORT
+🛡️  PHISHSHIELD AI — BACKEND TEST REPORT (ACCURACY EDITION)
 ================================================================
-Phase 1 — Email/SMS Analyzer  : {p1}/4 passed
-Phase 2 — URL Scanner         : {p2}/4 passed
+Phase 1 — Email/SMS Analyzer  : {p1}/8 passed (4 original + 4 accuracy)
+Phase 2 — URL Scanner         : {p2}/8 passed (4 original + 4 accuracy)
 Phase 3 — QR Scanner          : {p3}/3 passed
-Total                         : {total}/11 passed
+Total                         : {total}/{max_total} passed
+Model Accuracy                : {accuracy_pct}%
 ================================================================
 
 PHASE 1 DETAIL:
@@ -348,24 +473,25 @@ OVERALL STATUS: {overall}
 """
     print(color + report)
 
-    if total < 11:
-        print(Fore.YELLOW + "COMMON FIXES:")
-        print("  • Phase 1 fails → check models/ folder has phishing_model.pkl and vectorizer.pkl")
-        print("  • Phase 2 fails → check VIRUSTOTAL_API_KEY in your .env file")
-        print("  • Phase 3 fails → check frame.png is in same folder as this script")
-        print("  • All fail       → check uvicorn installed: pip install uvicorn")
-        print()
+    if accuracy_pct >= 90:
+        print(Fore.GREEN + "🎯 Model accuracy is EXCELLENT — safe to connect frontend")
+    elif accuracy_pct >= 75:
+        print(Fore.YELLOW + "🎯 Model accuracy is GOOD — acceptable for hackathon demo")
+    else:
+        print(Fore.RED + "🎯 Model accuracy needs improvement — review failing accuracy tests")
 
 # ══════════════════════════════════════════════════════════════
 # MAIN
 # ══════════════════════════════════════════════════════════════
 if __name__ == "__main__":
     print(Fore.CYAN + "╔══════════════════════════════════════════════════════════╗")
-    print(Fore.CYAN + "║     🛡️  PhishShield AI — Automated Backend Tester       ║")
+    print(Fore.CYAN + "║   🛡️  PhishShield AI — Accuracy Backend Tester          ║")
     print(Fore.CYAN + "╚══════════════════════════════════════════════════════════╝")
     print()
-    print(Fore.YELLOW + "  QR Test uses: frame.png (place it in this folder)")
-    print(Fore.YELLOW + "  QR contains : https://qrco.de/bgpcfh")
+    print(Fore.YELLOW + "  Phase 1: 8 tests (4 original + 4 accuracy)")
+    print(Fore.YELLOW + "  Phase 2: 8 tests (4 original + 4 accuracy)")
+    print(Fore.YELLOW + "  Phase 3: 3 tests (QR unchanged)")
+    print(Fore.YELLOW + "  Total  : 19 tests")
     print()
 
     server_process = None
