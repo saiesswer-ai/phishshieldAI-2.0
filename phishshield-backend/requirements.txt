@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+python-multipart
+python-dotenv
+pymongo
+motor
+scikit-learn
+pandas
+numpy
+nltk
+requests
+python-whois
+tldextract
+opencv-python-headless
+pyzbar
+Pillow
+validators
